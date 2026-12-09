@@ -22,6 +22,10 @@
     Skip the menu and apply this logo: waterfox, firefox, nightly, developer.
     "waterfox" restores the original look.
 
+.PARAMETER Parts
+    With -Logo: which places to change, comma-separated. Default is all of them:
+    browser, newtab, shortcuts, window. Places left out are set back to the original.
+
 .PARAMETER ProfilePath
     Full path of the Waterfox profile folder to change. By default the profile
     Waterfox opens with is used.
@@ -31,18 +35,26 @@
 
 .EXAMPLE
     .\WaterfoxLogoSwap.ps1
-    Shows the menu.
+    Shows the menu: pick a logo with ( ), tick places to change with [x], then choose [ Apply ].
 
 .EXAMPLE
     .\WaterfoxLogoSwap.ps1 -Logo nightly
-    Applies the Firefox Nightly logo without asking.
+    Applies the Firefox Nightly logo everywhere. Windows asks for permission for the window icon.
+
+.EXAMPLE
+    .\WaterfoxLogoSwap.ps1 -Logo firefox -Parts browser,newtab
+    Changes only the in-browser logos; shortcuts and window icon stay original.
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('waterfox', 'firefox', 'nightly', 'developer')]
     [string]$Logo,
+    [string[]]$Parts,
     [string]$ProfilePath,
-    [switch]$Status
+    [switch]$Status,
+    # Internal: used when the tool restarts itself with administrator rights.
+    [string]$StateDir,
+    [switch]$Elevated
 )
 
 Set-StrictMode -Version 2.0
@@ -52,13 +64,21 @@ $ErrorActionPreference = 'Stop'
 # Configuration
 # ---------------------------------------------------------------------------
 
-$ToolVersion   = '0.1.0'
+$ToolVersion   = '0.2.0'
 $MozillaCommit = '79ef9b8f93e4522d4c0984b37e54ece74c0795d4'
 $MozillaRaw    = "https://raw.githubusercontent.com/mozilla-firefox/firefox/$MozillaCommit/browser/branding"
 
-$DataDir    = Join-Path $env:LOCALAPPDATA 'WaterfoxLogoSwap'
+$DataDir    = if ($StateDir) { $StateDir } else { Join-Path $env:LOCALAPPDATA 'WaterfoxLogoSwap' }
 $StatePath  = Join-Path $DataDir 'state.json'
 $AssetDir   = 'waterfox-logo-swap'   # folder created inside <profile>\chrome
+
+# The places the tool can change, in menu order.
+$PartNames = [ordered]@{
+    browser   = 'Browser logos: About dialog, panels, tab and address bar icons'
+    newtab    = 'New Tab page logo'
+    shortcuts = 'Taskbar, Desktop and Start Menu shortcut icons'
+    window    = 'Window icon: title bar and Alt+Tab (Windows asks for permission)'
+}
 $BlockStart = '/* >>> waterfox-logo-swap: managed block, do not edit by hand >>> */'
 $BlockEnd   = '/* <<< waterfox-logo-swap <<< */'
 $PrefTag    = '// waterfox-logo-swap'
@@ -297,25 +317,36 @@ function Get-PresetFiles([string]$Key) {
 # In-browser logos (profile CSS)
 # ---------------------------------------------------------------------------
 
+# Rules are limited to the main window and the About dialog on purpose: some other
+# Waterfox screens (welcome/upgrade dialogs) only allow built-in images, and a
+# replaced logo there would show up blank instead of falling back to the original.
 function Get-UserChromeCss {
-    $a = $AssetDir
+    $a = "$AssetDir/about-logo@2x.png"
+    $i16 = "$AssetDir/icon16.png"
+    $i32 = "$AssetDir/icon32.png"
     return @"
-/* About dialog (Help > About Waterfox) */
-#aboutLogo {
-  content: url("$a/about-logo@2x.png") !important;
-}
-/* Small logo in the address bar on browser pages such as New Tab */
-#identity-box[pageproxystate="valid"].chromeUI #identity-icon {
-  list-style-image: url("$a/icon16.png") !important;
-}
-@media (min-resolution: 1.1dppx) {
-  #identity-box[pageproxystate="valid"].chromeUI #identity-icon {
-    list-style-image: url("$a/icon32.png") !important;
+@-moz-document url("chrome://browser/content/browser.xhtml"), url("chrome://browser/content/aboutDialog.xhtml") {
+  /* Any picture of the Waterfox logo: About dialog, Extensions panel, and similar */
+  *|img[src^="chrome://branding/content/about-logo"],
+  #aboutLogo {
+    content: url("$a") !important;
   }
-}
-/* Tab icon for pages that use the browser logo */
-.tab-icon-image[src^="chrome://branding/content/icon"] {
-  content: url("$a/icon32.png") !important;
+  #fxms-bmb-button {
+    list-style-image: url("$a") !important;
+  }
+  /* Small logo icons: tabs, menus, panels */
+  *|img[src^="chrome://branding/content/icon"] {
+    content: url("$i32") !important;
+  }
+  /* Small logo in the address bar on browser pages such as New Tab */
+  #identity-box[pageproxystate="valid"].chromeUI #identity-icon {
+    list-style-image: url("$i16") !important;
+  }
+  @media (min-resolution: 1.1dppx) {
+    #identity-box[pageproxystate="valid"].chromeUI #identity-icon {
+      list-style-image: url("$i32") !important;
+    }
+  }
 }
 "@
 }
@@ -371,29 +402,38 @@ function Set-StylesheetPref([string]$ProfileDir, [bool]$Enable) {
     }
 }
 
-function Install-ProfileLogo([string]$ProfileDir, $Files) {
+function Install-ProfileLogo([string]$ProfileDir, $Files, [string[]]$Parts) {
     $chrome = Join-Path $ProfileDir 'chrome'
     $assets = Join-Path $chrome $AssetDir
-    New-Item -ItemType Directory -Force -Path $assets | Out-Null
-    foreach ($name in $Files.Keys) {
-        if ($name -like 'icon*.png' -or $name -eq 'about-logo.png' -or $name -eq 'about-logo@2x.png') { Copy-Item -LiteralPath $Files[$name] -Destination (Join-Path $assets $name) -Force }
+    $wantBrowser = $Parts -contains 'browser'
+    $wantNewTab  = $Parts -contains 'newtab'
+    if ($wantBrowser -or $wantNewTab) { New-Item -ItemType Directory -Force -Path $chrome | Out-Null }
+
+    if ($wantBrowser) {
+        New-Item -ItemType Directory -Force -Path $assets | Out-Null
+        foreach ($name in $Files.Keys) {
+            if ($name -like '*.png') { Copy-Item -LiteralPath $Files[$name] -Destination (Join-Path $assets $name) -Force }
+        }
+        Set-ManagedBlock (Join-Path $chrome 'userChrome.css') (Get-UserChromeCss)
+    } else {
+        Set-ManagedBlock (Join-Path $chrome 'userChrome.css') $null
+        if (Test-Path -LiteralPath $assets) { Remove-Item -LiteralPath $assets -Recurse -Force }
     }
-    Set-ManagedBlock (Join-Path $chrome 'userChrome.css') (Get-UserChromeCss)
-    Set-ManagedBlock (Join-Path $chrome 'userContent.css') (Get-UserContentCss $Files)
-    Set-StylesheetPref $ProfileDir $true
+
+    if ($wantNewTab) {
+        Set-ManagedBlock (Join-Path $chrome 'userContent.css') (Get-UserContentCss $Files)
+    } else {
+        Set-ManagedBlock (Join-Path $chrome 'userContent.css') $null
+    }
+
+    if ((Test-Path -LiteralPath $chrome) -and -not (Get-ChildItem -LiteralPath $chrome -Force)) { Remove-Item -LiteralPath $chrome -Force }
+    # When turning off, the pref stays at its current value in prefs.js on purpose:
+    # other userChrome.css tweaks the user has may rely on it.
+    Set-StylesheetPref $ProfileDir ($wantBrowser -or $wantNewTab)
 }
 
 function Uninstall-ProfileLogo([string]$ProfileDir) {
-    if (-not (Test-Path -LiteralPath $ProfileDir)) { return }
-    $chrome = Join-Path $ProfileDir 'chrome'
-    Set-ManagedBlock (Join-Path $chrome 'userChrome.css') $null
-    Set-ManagedBlock (Join-Path $chrome 'userContent.css') $null
-    $assets = Join-Path $chrome $AssetDir
-    if (Test-Path -LiteralPath $assets) { Remove-Item -LiteralPath $assets -Recurse -Force }
-    if ((Test-Path -LiteralPath $chrome) -and -not (Get-ChildItem -LiteralPath $chrome -Force)) { Remove-Item -LiteralPath $chrome -Force }
-    # The stylesheet pref is left at its current value in prefs.js on purpose:
-    # other userChrome.css tweaks the user has may rely on it.
-    Set-StylesheetPref $ProfileDir $false
+    if (Test-Path -LiteralPath $ProfileDir) { Install-ProfileLogo $ProfileDir @{} @() }
 }
 
 # ---------------------------------------------------------------------------
@@ -427,73 +467,78 @@ function Set-ShortcutIcon([string]$Path, [string]$IconLocation) {
     $lnk.Save()
 }
 
-function Install-AppIcon($Install, [string]$Key, $Files, $State, [bool]$IsAdmin) {
+# Copy the logo's .ico to a stable place. A different file name per logo stops
+# Windows from showing a stale cached icon.
+function Get-AppIcon([string]$Key, $Files) {
     $iconDir = Join-Path $DataDir 'icons'
     New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
-    # A different file name per logo stops Windows from showing a stale cached icon.
     $ico = Join-Path $iconDir "$Key.ico"
     Copy-Item -LiteralPath $Files['app.ico'] -Destination $ico -Force
+    return $ico
+}
 
-    $skipped = 0
+# Each Install/Restore function returns how many items still need administrator rights.
+
+function Install-ShortcutIcons($Install, [string]$Ico, $State) {
+    $needsAdmin = 0
     foreach ($path in Find-WaterfoxShortcuts $Install.Exe) {
         $entry = $State.shortcuts | Where-Object { $_.path -eq $path } | Select-Object -First 1
         $original = if ($entry) { $entry.originalIcon } else { (New-Object -ComObject WScript.Shell).CreateShortcut($path).IconLocation }
         try {
-            Set-ShortcutIcon $path "$ico,0"
+            Set-ShortcutIcon $path "$Ico,0"
             if (-not $entry) { $State.shortcuts += @{ path = $path; originalIcon = $original } }
-            Write-Ok "Shortcut: $path"
+            Write-Ok "Shortcut icon: $path"
         } catch {
-            $skipped++
-            Write-Note "Shortcut needs administrator rights, skipped: $path"
+            $needsAdmin++
         }
     }
-
-    if ($IsAdmin -and (Test-Path -LiteralPath $Install.WindowIcon)) {
-        $backup = Join-Path $DataDir 'backup\main-window.ico'
-        if (-not (Test-Path -LiteralPath $backup)) {
-            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
-            Copy-Item -LiteralPath $Install.WindowIcon -Destination $backup -Force
-        }
-        Copy-Item -LiteralPath $ico -Destination $Install.WindowIcon -Force
-        $State.windowIconBackup = $backup
-        $State.appliedIconHash = Get-Sha256 $ico
-        Write-Ok 'Window icon (title bar and Alt+Tab)'
-    } else {
-        $skipped++
-        Write-Note 'Window icon (title bar and Alt+Tab) needs administrator rights, skipped.'
-    }
-    return $skipped
+    return $needsAdmin
 }
 
-function Uninstall-AppIcon($Install, $State, [bool]$IsAdmin) {
-    $skipped = 0
+function Restore-ShortcutIcons($State) {
+    $needsAdmin = 0
     $remaining = @()
     foreach ($entry in $State.shortcuts) {
         if (-not (Test-Path -LiteralPath $entry.path)) { continue }
         try {
             Set-ShortcutIcon $entry.path $entry.originalIcon
-            Write-Ok "Shortcut restored: $($entry.path)"
+            Write-Ok "Shortcut icon restored: $($entry.path)"
         } catch {
-            $skipped++
+            $needsAdmin++
             $remaining += $entry
-            Write-Note "Shortcut needs administrator rights, not restored yet: $($entry.path)"
         }
     }
     $State.shortcuts = $remaining
+    return $needsAdmin
+}
 
-    if ($State.windowIconBackup) {
-        if ($IsAdmin -and $Install -and (Test-Path -LiteralPath $State.windowIconBackup)) {
-            Copy-Item -LiteralPath $State.windowIconBackup -Destination $Install.WindowIcon -Force
-            Remove-Item -LiteralPath $State.windowIconBackup -Force
-            $State.windowIconBackup = $null
-            $State.appliedIconHash = $null
-            Write-Ok 'Window icon restored'
-        } else {
-            $skipped++
-            Write-Note 'Window icon needs administrator rights to restore, skipped.'
-        }
+function Install-WindowIcon($Install, [string]$Ico, $State, [bool]$IsAdmin) {
+    if (-not (Test-Path -LiteralPath $Install.WindowIcon)) { return 0 }
+    if (-not $IsAdmin) { return 1 }
+    $backup = Join-Path $DataDir 'backup\main-window.ico'
+    # Keep the first backup: it is the original Waterfox icon.
+    if (-not (Test-Path -LiteralPath $backup)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
+        Copy-Item -LiteralPath $Install.WindowIcon -Destination $backup -Force
     }
-    return $skipped
+    Copy-Item -LiteralPath $Ico -Destination $Install.WindowIcon -Force
+    $State.windowIconBackup = $backup
+    $State.appliedIconHash = Get-Sha256 $Ico
+    Write-Ok 'Window icon (title bar, Alt+Tab)'
+    return 0
+}
+
+function Restore-WindowIcon($Install, $State, [bool]$IsAdmin) {
+    if (-not $State.windowIconBackup) { return 0 }
+    if (-not $IsAdmin) { return 1 }
+    if (Test-Path -LiteralPath $State.windowIconBackup) {
+        Copy-Item -LiteralPath $State.windowIconBackup -Destination $Install.WindowIcon -Force
+        Remove-Item -LiteralPath $State.windowIconBackup -Force
+    }
+    $State.windowIconBackup = $null
+    $State.appliedIconHash = $null
+    Write-Ok 'Window icon restored'
+    return 0
 }
 
 function Update-IconCache {
@@ -507,44 +552,90 @@ function Update-IconCache {
 # Commands
 # ---------------------------------------------------------------------------
 
-function Invoke-Apply([string]$Key, [bool]$Interactive) {
+# Make Waterfox match the selection: the chosen logo in the ticked places, and the
+# original Waterfox look everywhere else. Logo "waterfox" restores everything.
+function Invoke-Apply([string]$Key, [string[]]$Parts, [bool]$Interactive) {
+    $ProfileDir = $null
+    $Parts = @($Parts | Where-Object { $_ })
+    if ($Key -eq 'waterfox') { $Parts = @() }
+    if ($Parts.Count -eq 0) { $Key = 'waterfox' }
     $install = Get-WaterfoxInstall
     if (-not $install) { throw 'Waterfox was not found on this computer.' }
     $isAdmin = Test-IsAdmin
     $state = Get-State
-    $skipped = 0
+    $needsAdmin = 0
 
-    if ($Key -eq 'waterfox') {
-        Write-Host ''
-        Write-Host 'Restoring the original Waterfox logo...'
-        foreach ($p in $state.profiles) { Uninstall-ProfileLogo $p; Write-Ok "Browser logos restored in profile: $p" }
-        $state.profiles = @()
-        $skipped += Uninstall-AppIcon $install $state $isAdmin
-        $state.logo = 'waterfox'
-    } else {
+    Write-Host ''
+    if ($Key -eq 'waterfox') { Write-Host 'Restoring the original Waterfox logo...' }
+    else { Write-Host "Applying the $($Presets[$Key].Name) logo..." }
+
+    $files = $null
+    $ico = $null
+    if ($Key -ne 'waterfox') {
         $ProfileDir = Select-WaterfoxProfile $Interactive
-        Write-Host ''
-        Write-Host "Applying the $($Presets[$Key].Name) logo..."
         Write-Step 'Downloading logo files from Mozilla and checking them'
         $files = Get-PresetFiles $Key
-        Install-ProfileLogo $ProfileDir $files
-        if ($state.profiles -notcontains $ProfileDir) { $state.profiles += $ProfileDir }
-        Write-Ok "Browser logos (About dialog, New Tab, tab and address bar icons) in profile: $ProfileDir"
-        $skipped += Install-AppIcon $install $Key $files $state $isAdmin
-        $state.logo = $Key
+        $ico = Get-AppIcon $Key $files
     }
 
+    # In-browser logos: only the chosen profile keeps them.
+    foreach ($p in @($state.profiles)) {
+        if ($p -and $p -ne $ProfileDir) { Uninstall-ProfileLogo $p }
+    }
+    $state.profiles = @()
+    if ($ProfileDir) {
+        Install-ProfileLogo $ProfileDir $files $Parts
+        if (($Parts -contains 'browser') -or ($Parts -contains 'newtab')) { $state.profiles = @($ProfileDir) }
+        if ($Parts -contains 'browser') { Write-Ok 'Browser logos: About dialog, panels, tab and address bar icons' }
+        if ($Parts -contains 'newtab')  { Write-Ok 'New Tab page logo' }
+    }
+
+    # Shortcuts
+    if ($Parts -contains 'shortcuts') { $needsAdmin += Install-ShortcutIcons $install $ico $state }
+    else { $needsAdmin += Restore-ShortcutIcons $state }
+
+    # Window icon
+    if ($Parts -contains 'window') { $needsAdmin += Install-WindowIcon $install $ico $state $isAdmin }
+    else { $needsAdmin += Restore-WindowIcon $install $state $isAdmin }
+
+    $state.logo = $Key
+    $state.parts = @($Parts)
     $state.waterfoxVersion = $install.Version
     Save-State $state
     Update-IconCache
+    if ($Elevated) { return }
+
+    $adminFailed = $false
+    if ($needsAdmin -gt 0 -and -not $isAdmin) {
+        Write-Step 'Windows will now ask for permission to change the window icon and Start Menu shortcut.'
+        if (Invoke-ElevatedApply $Key $Parts $ProfileDir) {
+            Write-Ok 'Window icon and Start Menu shortcut done'
+        } else {
+            $adminFailed = $true
+            Write-Note 'Permission was not given, so the window icon and Start Menu shortcut were not changed.'
+        }
+    }
 
     Write-Host ''
-    Write-Host "Done. Restart Waterfox to see the change." -ForegroundColor Green
-    if ($skipped -gt 0) {
-        Write-Note 'Some items need administrator rights. To include them, right-click'
-        Write-Note 'WaterfoxLogoSwap.cmd, choose "Run as administrator", and pick the same option.'
-    }
+    Write-Host 'Done. Close Waterfox completely and open it again to see the change.' -ForegroundColor Green
+    if ($adminFailed) { Write-Note 'Run this tool again and click Yes on the permission prompt to include them.' }
     Write-Host 'If the taskbar icon has not changed, sign out and back in (Windows caches icons).'
+}
+
+# Re-run this script with administrator rights for the parts that need them.
+# State folder and profile are passed explicitly so an elevated run under a
+# different administrator account still updates this user's files.
+function Invoke-ElevatedApply([string]$Key, [string[]]$Parts, [string]$ProfileDir) {
+    $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"",
+                 '-Logo', $Key, '-StateDir', "`"$DataDir`"", '-Elevated')
+    if ($Parts.Count -gt 0) { $argList += @('-Parts', ($Parts -join ',')) }
+    if ($ProfileDir) { $argList += @('-ProfilePath', "`"$ProfileDir`"") }
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -Verb RunAs -WindowStyle Hidden -Wait -PassThru
+    } catch {
+        return $false   # user clicked "No" on the permission prompt
+    }
+    return ($p.ExitCode -eq 0)
 }
 
 function Show-Status {
@@ -554,16 +645,13 @@ function Show-Status {
     if ($install) { Write-Host "Waterfox:      $($install.Version) at $($install.Dir)" } else { Write-Host 'Waterfox:      not found' }
     Write-Host "Current logo:  $($Presets[$state.logo].Name)"
     if ($state.logo -ne 'waterfox') {
-        foreach ($p in $state.profiles) { Write-Host "Profile:       $p" }
-        Write-Host "Shortcuts:     $(@($state.shortcuts).Count) changed"
-        if ($state.windowIconBackup -and $install -and (Test-Path -LiteralPath $install.WindowIcon)) {
-            if ((Get-Sha256 $install.WindowIcon) -eq $state.appliedIconHash) {
-                Write-Host 'Window icon:   changed'
-            } else {
-                Write-Note 'Window icon was reset, probably by a Waterfox update. Run this tool again as administrator to reapply.'
-            }
-        } else {
-            Write-Host 'Window icon:   not changed (needs administrator)'
+        foreach ($k in $PartNames.Keys) {
+            $mark = if (@($state.parts) -contains $k) { '[x]' } else { '[ ]' }
+            Write-Host "  $mark $($PartNames[$k])"
+        }
+        if ($state.windowIconBackup -and $install -and (Test-Path -LiteralPath $install.WindowIcon) -and
+            (Get-Sha256 $install.WindowIcon) -ne $state.appliedIconHash) {
+            Write-Note 'The window icon was reset, probably by a Waterfox update. Run this tool again to reapply.'
         }
         if ($install -and $state.waterfoxVersion -and $state.waterfoxVersion -ne $install.Version) {
             Write-Note "Waterfox was updated since the logo was applied ($($state.waterfoxVersion) -> $($install.Version)). Run the tool again if anything looks off."
@@ -571,33 +659,140 @@ function Show-Status {
     }
 }
 
+# ---------------------------------------------------------------------------
+# Menu
+# ---------------------------------------------------------------------------
+
+function Test-KeyboardMenu {
+    try { return (-not [Console]::IsInputRedirected) -and ($Host.Name -eq 'ConsoleHost') } catch { return $false }
+}
+
+# Separate function so tests can feed key presses.
+function Read-MenuKey { return [Console]::ReadKey($true).Key }
+
+function Write-MenuRow([string]$Text, [bool]$Focused, [bool]$Dimmed) {
+    if ($Focused) { Write-Host (' > ' + $Text + ' ') -ForegroundColor Black -BackgroundColor Cyan }
+    elseif ($Dimmed) { Write-Host ('   ' + $Text) -ForegroundColor DarkGray }
+    else { Write-Host ('   ' + $Text) }
+}
+
+# One screen: pick a logo with ( ) and tick the places to change with [x].
+# Returns @{ Logo = ...; Parts = @(...) }, or $null when the user quits.
 function Show-Menu {
     $install = Get-WaterfoxInstall
-    $state = Get-State
-    Write-Host ''
-    Write-Host '=====================================' -ForegroundColor Cyan
-    Write-Host "  Waterfox Logo Swap  v$ToolVersion" -ForegroundColor Cyan
-    Write-Host '=====================================' -ForegroundColor Cyan
     if (-not $install) { throw 'Waterfox was not found on this computer.' }
-    Write-Host "Waterfox $($install.Version) found."
-    Write-Host "Current logo: $($Presets[$state.logo].Name)"
-    if (-not (Test-IsAdmin)) { Write-Host 'Running without administrator rights: Start Menu shortcut and window icon will be skipped.' -ForegroundColor DarkGray }
-    Write-Host ''
-    $keys = @($Presets.Keys)
-    for ($i = 0; $i -lt $keys.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $Presets[$keys[$i]].Name) }
-    Write-Host '  S) Show status'
-    Write-Host '  Q) Quit'
-    while ($true) {
-        $answer = (Read-Host 'Choose an option').Trim()
-        if ($answer -match '^[Qq]$') { return }
-        if ($answer -match '^[Ss]$') { Show-Status; return }
-        $n = 0
-        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $keys.Count) {
-            Invoke-Apply $keys[$n - 1] $true
-            return
-        }
-        Write-Note "Please type 1-$($keys.Count), S or Q."
+    $state = Get-State
+
+    $logoKeys = @($Presets.Keys)
+    $partKeys = @($PartNames.Keys)
+    $logo = if ($state.logo -ne 'waterfox') { $state.logo } else { 'firefox' }
+    $checked = @{}
+    foreach ($k in $partKeys) {
+        $checked[$k] = if ($state.logo -ne 'waterfox' -and $state.Contains('parts')) { @($state.parts) -contains $k } else { $true }
     }
+
+    if (-not (Test-KeyboardMenu)) { return (Show-SimpleMenu $install $state $logoKeys $partKeys) }
+
+    $rows = @($logoKeys | ForEach-Object { @{ Type = 'logo'; Key = $_ } }) +
+            @($partKeys | ForEach-Object { @{ Type = 'part'; Key = $_ } }) +
+            @(@{ Type = 'button'; Key = 'apply' }, @{ Type = 'button'; Key = 'quit' })
+    $cursor = [array]::IndexOf($logoKeys, $logo)
+    $message = ''
+    $oldCursor = $true
+    try { $oldCursor = [Console]::CursorVisible; [Console]::CursorVisible = $false } catch { }
+    try {
+        while ($true) {
+            Clear-Host
+            Write-Host ''
+            Write-Host "  Waterfox Logo Swap  v$ToolVersion" -ForegroundColor Cyan
+            Write-Host "  Waterfox $($install.Version)   |   Current logo: $($Presets[$state.logo].Name)" -ForegroundColor DarkGray
+            Write-Host ''
+            Write-Host '  Logo' -ForegroundColor Yellow
+            for ($i = 0; $i -lt $rows.Count; $i++) {
+                $row = $rows[$i]
+                if ($row.Type -eq 'part' -and $row.Key -eq $partKeys[0]) {
+                    Write-Host ''
+                    if ($logo -eq 'waterfox') { Write-Host '  Change  (the original logo comes back everywhere)' -ForegroundColor Yellow }
+                    else { Write-Host '  Change' -ForegroundColor Yellow }
+                }
+                if ($row.Type -eq 'logo') {
+                    $mark = if ($row.Key -eq $logo) { '(*)' } else { '( )' }
+                    Write-MenuRow "$mark $($Presets[$row.Key].Name)" ($i -eq $cursor) $false
+                } elseif ($row.Type -eq 'part') {
+                    $mark = if ($checked[$row.Key]) { '[x]' } else { '[ ]' }
+                    Write-MenuRow "$mark $($PartNames[$row.Key])" ($i -eq $cursor) ($logo -eq 'waterfox')
+                }
+            }
+            # Buttons share one line.
+            Write-Host ''
+            Write-Host '   ' -NoNewline
+            foreach ($b in @(@{ Key = 'apply'; Label = '[ Apply ]' }, @{ Key = 'quit'; Label = '[ Quit ]' })) {
+                $focused = ($rows[$cursor].Type -eq 'button' -and $rows[$cursor].Key -eq $b.Key)
+                if ($focused) { Write-Host (' ' + $b.Label + ' ') -NoNewline -ForegroundColor Black -BackgroundColor Cyan }
+                elseif ($b.Key -eq 'apply') { Write-Host (' ' + $b.Label + ' ') -NoNewline -ForegroundColor Green }
+                else { Write-Host (' ' + $b.Label + ' ') -NoNewline }
+                Write-Host '   ' -NoNewline
+            }
+            Write-Host ''
+            Write-Host ''
+            Write-Host '  Up/Down: move   Enter or Space: select   Esc: quit' -ForegroundColor DarkGray
+            if ($message) { Write-Host ''; Write-Host "  $message" -ForegroundColor Yellow; $message = '' }
+
+            switch (Read-MenuKey) {
+                'UpArrow'    { $cursor = ($cursor - 1 + $rows.Count) % $rows.Count }
+                'LeftArrow'  { $cursor = ($cursor - 1 + $rows.Count) % $rows.Count }
+                'DownArrow'  { $cursor = ($cursor + 1) % $rows.Count }
+                'RightArrow' { $cursor = ($cursor + 1) % $rows.Count }
+                'Tab'        { $cursor = [array]::IndexOf(@($rows | ForEach-Object { $_.Key }), 'apply') }
+                { $_ -eq 'Enter' -or $_ -eq 'Spacebar' } {
+                    $row = $rows[$cursor]
+                    if ($row.Type -eq 'logo') {
+                        $logo = $row.Key
+                    } elseif ($row.Type -eq 'part') {
+                        if ($logo -eq 'waterfox') { $message = 'Pick a logo other than "Waterfox (original)" to choose places.' }
+                        else { $checked[$row.Key] = -not $checked[$row.Key] }
+                    } elseif ($row.Key -eq 'quit') {
+                        Clear-Host; return $null
+                    } else {
+                        $parts = @($partKeys | Where-Object { $checked[$_] })
+                        if ($logo -eq 'waterfox') { $parts = @() }
+                        if ($logo -ne 'waterfox' -and $parts.Count -eq 0) {
+                            $message = 'Tick at least one place to change, or pick "Waterfox (original)".'
+                        } else {
+                            Clear-Host
+                            return @{ Logo = $logo; Parts = $parts }
+                        }
+                    }
+                }
+                'Escape' { Clear-Host; return $null }
+            }
+        }
+    } finally {
+        try { [Console]::CursorVisible = $oldCursor } catch { }
+    }
+}
+
+# Fallback for consoles that cannot read single key presses.
+function Show-SimpleMenu($Install, $State, $LogoKeys, $PartKeys) {
+    Write-Host ''
+    Write-Host "Waterfox Logo Swap v$ToolVersion - Waterfox $($Install.Version), current logo: $($Presets[$State.logo].Name)"
+    Write-Host 'Logo:'
+    for ($i = 0; $i -lt $LogoKeys.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $Presets[$LogoKeys[$i]].Name) }
+    $answer = (Read-Host "Choose 1-$($LogoKeys.Count), or Q to quit").Trim()
+    $n = 0
+    if (-not ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $LogoKeys.Count)) { return $null }
+    $logo = $LogoKeys[$n - 1]
+    if ($logo -eq 'waterfox') { return @{ Logo = $logo; Parts = @() } }
+    Write-Host 'Change:'
+    for ($i = 0; $i -lt $PartKeys.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $PartNames[$PartKeys[$i]]) }
+    $answer = (Read-Host 'Numbers to change, e.g. 1,2,3 [Enter = all]').Trim()
+    if (-not $answer) { return @{ Logo = $logo; Parts = $PartKeys } }
+    $parts = @($answer -split '[,\s]+' | ForEach-Object {
+        $j = 0
+        if ([int]::TryParse($_, [ref]$j) -and $j -ge 1 -and $j -le $PartKeys.Count) { $PartKeys[$j - 1] }
+    } | Select-Object -Unique)
+    if ($parts.Count -eq 0) { return $null }
+    return @{ Logo = $logo; Parts = $parts }
 }
 
 # ---------------------------------------------------------------------------
@@ -608,9 +803,18 @@ function Show-Menu {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 try {
-    if ($Status) { Show-Status }
-    elseif ($Logo) { Invoke-Apply $Logo $false }
-    else { Show-Menu }
+    if ($Status) {
+        Show-Status
+    } elseif ($Logo) {
+        $selected = @($Parts | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLowerInvariant() } | Where-Object { $_ })
+        if ($selected.Count -eq 0) { $selected = @($PartNames.Keys) }
+        $bad = @($selected | Where-Object { -not $PartNames.Contains($_) })
+        if ($bad.Count -gt 0) { throw "Unknown part(s): $($bad -join ', '). Use: $(@($PartNames.Keys) -join ', ')." }
+        Invoke-Apply $Logo $selected $false
+    } else {
+        $choice = Show-Menu
+        if ($choice) { Invoke-Apply $choice.Logo $choice.Parts $true }
+    }
     $exitCode = 0
 } catch {
     Write-Host ''
