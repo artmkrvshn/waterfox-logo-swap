@@ -6,6 +6,8 @@ whenever you like.
 
 Windows 10 and 11. Works with the current Waterfox release. Nothing to install.
 
+![The About Waterfox window before and after: the Waterfox logo replaced by the Firefox logo](docs/screenshots/hero.png)
+
 ---
 
 ## How to use it
@@ -15,25 +17,7 @@ Windows 10 and 11. Works with the current Waterfox release. Nothing to install.
 3. **Double-click `WaterfoxLogoSwap.cmd`**.
 4. Choose with the keyboard:
 
-   ```
-     Waterfox Logo Swap  v0.3.1
-     Waterfox 153.9.0   |   Current logo: Waterfox (original)
-
-     Logo
-      ( ) Waterfox (original)
-    > (*) Firefox
-      ( ) Firefox Nightly
-      ( ) Firefox Developer Edition
-
-     Change
-      [x] Browser logos: About dialog, Add-ons page, panels, tab and address bar icons
-      [x] New Tab page logo
-      [x] Taskbar, Desktop and Start Menu shortcut icons
-
-      [ Apply ]    [ Quit ]
-
-     Up/Down: move   Enter or Space: select   Esc: quit
-   ```
+   ![The Waterfox Logo Swap menu: pick a logo, tick where to change it, then Apply](docs/screenshots/menu.png)
 
    Pick a logo, untick anything you want to keep as it is, then move down to
    **[ Apply ]** and press **Enter**. Nothing changes until you press Apply.
@@ -70,6 +54,18 @@ click No, everything else still changes.
 | Private Browsing page logo | No, see [Limitations](#limitations) | - |
 | "Welcome to Waterfox" upgrade dialog | No, see [Limitations](#limitations) | - |
 | The Waterfox installer | No | - |
+
+### Before and after
+
+| | Before | After |
+|---|---|---|
+| Add-ons page | ![Add-ons heading with the Waterfox logo](docs/screenshots/addons-before.png) | ![Add-ons heading with the Firefox logo](docs/screenshots/addons-after.png) |
+| Extensions panel | ![Extensions panel with the Waterfox logo](docs/screenshots/extensions-before.png) | ![Extensions panel with the Firefox logo](docs/screenshots/extensions-after.png) |
+
+**Tab icon:**
+
+![Tab bar with the Waterfox logo on the New Tab tab](docs/screenshots/tabs-before.png)
+![Tab bar with the Firefox logo on the New Tab tab](docs/screenshots/tabs-after.png)
 
 ## After a Waterfox update
 
@@ -123,7 +119,7 @@ If you have several Waterfox profiles, the menu asks which one to change.
 - **Logo files** are downloaded straight from Mozilla's official
   [firefox repository](https://github.com/mozilla-firefox/firefox/tree/main/browser/branding)
   at a fixed commit, and each file is checked against a SHA-256 hash before use.
-  No logo files are included in this repository.
+  No logo files are included in this repository; the screenshots only show the result.
 - **Backups and state** are kept in `%LOCALAPPDATA%\WaterfoxLogoSwap`.
 
 The tool is a single PowerShell 5.1 script with no dependencies. Read it before you run
@@ -133,9 +129,10 @@ it: [`WaterfoxLogoSwap.ps1`](WaterfoxLogoSwap.ps1).
 
 Firefox, Firefox Nightly and Firefox Developer Edition logos are trademarks of the
 Mozilla Foundation. Waterfox is a trademark of BrowserWorks. This project is not
-affiliated with or endorsed by either. It does not distribute their logos. It
+affiliated with or endorsed by either. It does not distribute their logo files: it
 downloads them from Mozilla's public source repository onto your own computer for
-personal customization.
+personal customization. The screenshots in `docs/screenshots` show the result of
+using the tool.
 
 ## License
 

@@ -1,3 +1,5 @@
 # Never commit downloaded logo files (Mozilla trademarks).
 *.png
 *.ico
+# Screenshots for the README are the one exception.
+!docs/screenshots/*.png
