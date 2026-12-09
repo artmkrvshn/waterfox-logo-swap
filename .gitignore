@@ -1,0 +1,3 @@
+# Never commit downloaded logo files (Mozilla trademarks).
+*.png
+*.ico
