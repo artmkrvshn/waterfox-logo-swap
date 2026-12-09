@@ -22,8 +22,9 @@
     Every change is reversible: choose "Waterfox (original)" to undo everything.
 
 .PARAMETER Logo
-    Skip the menu and apply this logo: waterfox, firefox, nightly, developer.
-    "waterfox" restores the original look.
+    Skip the menu and apply this logo: waterfox, firefox, nightly, developer,
+    retro2004, retro2009, retro2013, retro2017, minimal-white, minimal-black,
+    pixelated, kit. "waterfox" restores the original look.
 
 .PARAMETER Parts
     With -Logo: which places to change, comma-separated. Default is all of them:
@@ -50,7 +51,7 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('waterfox', 'firefox', 'nightly', 'developer')]
+    [ValidateSet('waterfox', 'firefox', 'nightly', 'developer', 'retro2004', 'retro2009', 'retro2013', 'retro2017', 'minimal-white', 'minimal-black', 'pixelated', 'kit')]
     [string]$Logo,
     [string[]]$Parts,
     [string]$ProfilePath,
@@ -67,7 +68,7 @@ $ErrorActionPreference = 'Stop'
 # Configuration
 # ---------------------------------------------------------------------------
 
-$ToolVersion   = '0.3.1'
+$ToolVersion   = '0.4.0'
 $MozillaCommit = '79ef9b8f93e4522d4c0984b37e54ece74c0795d4'
 $MozillaRaw    = "https://raw.githubusercontent.com/mozilla-firefox/firefox/$MozillaCommit/browser/branding"
 
@@ -96,9 +97,10 @@ $AssetMap = [ordered]@{
 }
 
 $Presets = [ordered]@{
-    waterfox  = @{ Name = 'Waterfox (original)' }
+    waterfox  = @{ Name = 'Waterfox (original)'; Group = 'current' }
     firefox   = @{
         Name   = 'Firefox'
+        Group  = 'current'
         Folder = 'official'
         Hashes = @{
             'about-logo.png'            = '30a20609a2ecd370a4623c4e95467d074f467688bf6756f46bb21876bf32c5da'
@@ -110,6 +112,7 @@ $Presets = [ordered]@{
     }
     nightly   = @{
         Name   = 'Firefox Nightly'
+        Group  = 'current'
         Folder = 'nightly'
         Hashes = @{
             'about-logo.png'            = '396954350c8a71f3feadf926cb5b9162b877766ec33e2ab1542b9040c6a2a3b8'
@@ -121,6 +124,7 @@ $Presets = [ordered]@{
     }
     developer = @{
         Name   = 'Firefox Developer Edition'
+        Group  = 'current'
         Folder = 'aurora'
         Hashes = @{
             'about-logo.png'            = 'a17b4afd57cda613c3ffdd3da126770193c483a4140e83a8a384e72ef1199e1a'
@@ -130,6 +134,61 @@ $Presets = [ordered]@{
             'app.ico'                   = '793e8d4cf3b3f8f411dcb7c0fb3a084defa69d22c9a359888f44ec432eab7587'
         }
     }
+    # Icon-based presets: one .ico (plus, for the old logos, a 256 px PNG). The browser
+    # images are made from it locally. Ico/Large are paths inside Mozilla's repository.
+    retro2004 = @{
+        Name = 'Firefox 2004'; Group = 'years'; Commit = $MozillaCommit
+        Ico = 'browser/components/shell/icons/retro2004.ico'
+        Hashes = @{ 'app.ico' = '24aba8c15b00db817b0d1cfe9183104a32bba319eade3622f7b9a4cab9bf4f0d' }
+    }
+    retro2009 = @{
+        Name = 'Firefox 2009'; Group = 'years'; Commit = 'b0d7a6f9099f3519e05f0ca8ef0c87d4d2ae4038'
+        Ico = 'browser/branding/official/firefox.ico'; Large = 'browser/branding/official/default256.png'
+        Hashes = @{
+            'app.ico'   = '44c59cc8f23f3f7079f761d19ff1cdb9d272d64d4d31329df35a79c264087c6d'
+            'large.png' = 'b48cc993fc31b4248b45239a57ab838e09b5199ca3e235b8cd21c16abc61a7be'
+        }
+    }
+    retro2013 = @{
+        Name = 'Firefox 2013'; Group = 'years'; Commit = '6df995264e6714975a55e49d05e3364cdb548118'
+        Ico = 'browser/branding/official/firefox.ico'; Large = 'browser/branding/official/default256.png'
+        Hashes = @{
+            'app.ico'   = '5aaf9e8916a0ac4e34cbdaa2da204417be2682933db8a22f8cbe67f26a5da0ef'
+            'large.png' = '7df0d234616fd166e2051707e07843152ca451ba4a3dd59e706e0d5ca55cbb99'
+        }
+    }
+    retro2017 = @{
+        Name = 'Firefox 2017'; Group = 'years'; Commit = $MozillaCommit
+        Ico = 'browser/components/shell/icons/retro2017.ico'
+        Hashes = @{ 'app.ico' = '441f088f2d0f75f51be4a8b8eebe285a42556dda0e5ae1c09bfc4850fab7ed95' }
+    }
+    'minimal-white' = @{
+        Name = 'Firefox Minimal, white'; Group = 'styles'; Commit = $MozillaCommit
+        Ico = 'browser/components/shell/icons/minimal-dark.ico'
+        Hashes = @{ 'app.ico' = '3c4140e240f2939045207ab4986b7afac5215c91c4c63af113b10fdc21af4e58' }
+    }
+    'minimal-black' = @{
+        Name = 'Firefox Minimal, black'; Group = 'styles'; Commit = $MozillaCommit
+        Ico = 'browser/components/shell/icons/minimal-light.ico'
+        Hashes = @{ 'app.ico' = '32948da40985989aecdf44e80b1e389c8e2d45068de5e77fb4ebf8941802c48c' }
+    }
+    pixelated = @{
+        Name = 'Firefox Pixelated'; Group = 'styles'; Commit = $MozillaCommit
+        Ico = 'browser/components/shell/icons/pixelated.ico'
+        Hashes = @{ 'app.ico' = '4bf65d4e73d53dbc375c58e9bb7b36410d699d0873233f89d32dcaf7ab3bce9a' }
+    }
+    kit = @{
+        Name = 'Firefox Kit'; Group = 'styles'; Commit = $MozillaCommit
+        Ico = 'browser/components/shell/icons/kit.ico'
+        Hashes = @{ 'app.ico' = 'bb64b27cdafd7bceb4b282209547bf7379601b0abaae9affc8ce9a24d1c818e1' }
+    }
+}
+
+# Headings shown above each group in the menu.
+$GroupNames = [ordered]@{
+    current = ''
+    years   = 'Firefox through the years'
+    styles  = 'More Firefox styles'
 }
 
 # ---------------------------------------------------------------------------
@@ -286,6 +345,48 @@ function Save-State($State) {
 # Downloading logo files
 # ---------------------------------------------------------------------------
 
+# Download a file unless a copy with the expected SHA-256 is already cached.
+function Get-VerifiedFile([string]$Url, [string]$Dest, [string]$Expected) {
+    if ((Test-Path -LiteralPath $Dest) -and (Get-Sha256 $Dest) -eq $Expected) { return }
+    $tmp = "$Dest.download"
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $tmp -UseBasicParsing
+    } catch {
+        throw "Could not download $(Split-Path -Leaf $Url) from Mozilla ($Url). Check your internet connection and try again."
+    }
+    if ((Get-Sha256 $tmp) -ne $Expected) {
+        Remove-Item -LiteralPath $tmp -Force
+        throw "Downloaded file $(Split-Path -Leaf $Url) does not match its expected checksum. Nothing was changed."
+    }
+    Move-Item -LiteralPath $tmp -Destination $Dest -Force
+}
+
+# Copy the 256 px PNG image stored inside an .ico file out to its own file.
+function Export-IcoPng([string]$IcoPath, [string]$Dest) {
+    $d = [System.IO.File]::ReadAllBytes($IcoPath)
+    $count = [BitConverter]::ToUInt16($d, 4)
+    for ($i = 0; $i -lt $count; $i++) {
+        $entry = 6 + 16 * $i
+        $size = [BitConverter]::ToUInt32($d, $entry + 8)
+        $offset = [BitConverter]::ToUInt32($d, $entry + 12)
+        if ($d[$entry] -eq 0 -and $d[$offset] -eq 0x89 -and $d[$offset + 1] -eq 0x50) {
+            $png = New-Object byte[] $size
+            [Array]::Copy($d, $offset, $png, 0, $size)
+            [System.IO.File]::WriteAllBytes($Dest, $png)
+            return
+        }
+    }
+    throw "No 256 px image found in $IcoPath."
+}
+
+# Save one size from an .ico file as a PNG (used for the 16 and 32 px browser icons).
+function Export-IcoSize([string]$IcoPath, [int]$Size, [string]$Dest) {
+    Add-Type -AssemblyName System.Drawing
+    $icon = New-Object System.Drawing.Icon $IcoPath, $Size, $Size
+    $bmp = $icon.ToBitmap()
+    try { $bmp.Save($Dest, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $bmp.Dispose(); $icon.Dispose() }
+}
+
 function Get-PresetFiles([string]$Key) {
     $preset = $Presets[$Key]
     $cache = Join-Path $DataDir "cache\$Key"
@@ -293,23 +394,26 @@ function Get-PresetFiles([string]$Key) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
     $files = @{}
+    if ($preset.ContainsKey('Ico')) {
+        # Icon-based preset: verify the downloads, then make the browser images from them.
+        $raw = "https://raw.githubusercontent.com/mozilla-firefox/firefox/$($preset.Commit)"
+        $ico = Join-Path $cache 'app.ico'
+        Get-VerifiedFile "$raw/$($preset.Ico)" $ico $preset.Hashes['app.ico']
+        $large = Join-Path $cache 'large.png'
+        if ($preset.ContainsKey('Large')) { Get-VerifiedFile "$raw/$($preset.Large)" $large $preset.Hashes['large.png'] }
+        else { Export-IcoPng $ico $large }
+        foreach ($name in 'about-logo.png', 'about-logo@2x.png') {
+            Copy-Item -LiteralPath $large -Destination (Join-Path $cache $name) -Force
+        }
+        Export-IcoSize $ico 16 (Join-Path $cache 'icon16.png')
+        Export-IcoSize $ico 32 (Join-Path $cache 'icon32.png')
+        foreach ($name in $AssetMap.Keys) { $files[$name] = Join-Path $cache $name }
+        return $files
+    }
+
     foreach ($name in $AssetMap.Keys) {
         $dest = Join-Path $cache $name
-        $expected = $preset.Hashes[$name]
-        if (-not ((Test-Path -LiteralPath $dest) -and (Get-Sha256 $dest) -eq $expected)) {
-            $url = "$MozillaRaw/$($preset.Folder)/$($AssetMap[$name])"
-            $tmp = "$dest.download"
-            try {
-                Invoke-WebRequest -Uri $url -OutFile $tmp -UseBasicParsing
-            } catch {
-                throw "Could not download $name from Mozilla ($url). Check your internet connection and try again."
-            }
-            if ((Get-Sha256 $tmp) -ne $expected) {
-                Remove-Item -LiteralPath $tmp -Force
-                throw "Downloaded file $name does not match its expected checksum. Nothing was changed."
-            }
-            Move-Item -LiteralPath $tmp -Destination $dest -Force
-        }
+        Get-VerifiedFile "$MozillaRaw/$($preset.Folder)/$($AssetMap[$name])" $dest $preset.Hashes[$name]
         $files[$name] = $dest
     }
     return $files
@@ -747,6 +851,12 @@ function Show-Menu {
                     else { Write-Host '  Change' -ForegroundColor Yellow }
                 }
                 if ($row.Type -eq 'logo') {
+                    # Group heading when a new group starts (kept to one line so the
+                    # whole menu fits a standard 30-line console window).
+                    $group = $Presets[$row.Key].Group
+                    if ($i -gt 0 -and $Presets[$rows[$i - 1].Key].Group -ne $group -and $GroupNames[$group]) {
+                        Write-Host "    $($GroupNames[$group])" -ForegroundColor DarkYellow
+                    }
                     $mark = if ($row.Key -eq $logo) { '(*)' } else { '( )' }
                     Write-MenuRow "$mark $($Presets[$row.Key].Name)" ($i -eq $cursor) $false
                 } elseif ($row.Type -eq 'part') {

@@ -10,7 +10,12 @@ Windows 10 and 11. Works with the current Waterfox release. Nothing to install.
 
 ## Available logos
 
-![The four logos you can choose: Waterfox (original), Firefox, Firefox Nightly and Firefox Developer Edition](docs/screenshots/all-logos.png)
+![The twelve logos you can choose, in three groups](docs/screenshots/all-logos.png)
+
+- **Current:** Waterfox (original), Firefox, Firefox Nightly, Firefox Developer Edition
+- **Firefox through the years:** the official Firefox logos from 2004, 2009, 2013 and 2017
+- **More Firefox styles:** Minimal (white, for dark taskbars), Minimal (black, for light
+  taskbars), Pixelated and Kit, the alternative icons Firefox offers in its own settings
 
 Switch between them at any time; **Waterfox (original)** puts everything back.
 
@@ -100,11 +105,14 @@ Run `WaterfoxLogoSwap.cmd -Status` to see what is applied and whether an update 
 
 ```powershell
 .\WaterfoxLogoSwap.cmd                                      # menu
-.\WaterfoxLogoSwap.cmd -Logo nightly                        # everywhere: waterfox | firefox | nightly | developer
+.\WaterfoxLogoSwap.cmd -Logo nightly                        # everywhere (see the list below)
 .\WaterfoxLogoSwap.cmd -Logo firefox -Parts browser,newtab  # only some places: browser, newtab, shortcuts
 .\WaterfoxLogoSwap.cmd -Status                              # show what is applied
 .\WaterfoxLogoSwap.cmd -Logo firefox -ProfilePath "C:\Users\me\AppData\Roaming\Waterfox\Profiles\abcd.default-release"
 ```
+
+Logo names for `-Logo`: `waterfox`, `firefox`, `nightly`, `developer`, `retro2004`,
+`retro2009`, `retro2013`, `retro2017`, `minimal-white`, `minimal-black`, `pixelated`, `kit`.
 
 If you have several Waterfox profiles, the menu asks which one to change.
 
@@ -124,7 +132,9 @@ If you have several Waterfox profiles, the menu asks which one to change.
   asks Windows for permission and restarts itself with those rights for those steps only.
 - **Logo files** are downloaded straight from Mozilla's official
   [firefox repository](https://github.com/mozilla-firefox/firefox/tree/main/browser/branding)
-  at a fixed commit, and each file is checked against a SHA-256 hash before use.
+  at fixed commits (older commits for the 2009 and 2013 logos), and each file is checked
+  against a SHA-256 hash before use. For the icon-only logos, the tool makes the browser
+  images from the downloaded `.ico` on your computer.
   No logo files are included in this repository; the screenshots only show the result.
 - **Backups and state** are kept in `%LOCALAPPDATA%\WaterfoxLogoSwap`.
 
