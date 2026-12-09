@@ -21,6 +21,20 @@ Switch between them at any time; **Waterfox (original)** puts everything back.
 
 ---
 
+## Quick start (one command)
+
+Open **PowerShell** (press **Win + X**, then choose **Terminal** or **Windows PowerShell**),
+paste this line and press **Enter**:
+
+```powershell
+$f="$env:TEMP\WaterfoxLogoSwap.ps1"; irm https://raw.githubusercontent.com/artmkrvshn/waterfox-logo-swap/main/WaterfoxLogoSwap.ps1 -OutFile $f; powershell -NoProfile -ExecutionPolicy Bypass -File $f
+```
+
+It downloads the script to your Temp folder and opens the menu described in step 4 below.
+You can add any [command-line option](#command-line-use) to the end, for example `-Logo firefox`.
+
+Prefer not to paste commands? Use the steps below instead.
+
 ## How to use it
 
 1. **Download** this project: click the green **Code** button, then **Download ZIP**.
