@@ -10,8 +10,11 @@
                         Done with userChrome.css / userContent.css in your Waterfox
                         profile, so it survives Waterfox updates and needs no admin rights.
 
-      App icon        - Waterfox shortcuts (taskbar pin, Desktop, Start Menu) and, when
-                        run as administrator, the window icon Waterfox ships with.
+      App icon        - Waterfox shortcuts (taskbar pin, Desktop, Start Menu) and the
+                        icon file those shortcuts and the taskbar button use.
+
+    Not changed: the window icon in Alt+Tab and the title bar. Waterfox takes it from
+    inside waterfox.exe, and this tool does not modify Waterfox's program files.
 
     Logo files are downloaded from Mozilla's official source repository at a pinned
     commit and checked against SHA-256 hashes before use. Nothing is bundled.
@@ -24,7 +27,7 @@
 
 .PARAMETER Parts
     With -Logo: which places to change, comma-separated. Default is all of them:
-    browser, newtab, shortcuts, window. Places left out are set back to the original.
+    browser, newtab, shortcuts. Places left out are set back to the original.
 
 .PARAMETER ProfilePath
     Full path of the Waterfox profile folder to change. By default the profile
@@ -39,11 +42,11 @@
 
 .EXAMPLE
     .\WaterfoxLogoSwap.ps1 -Logo nightly
-    Applies the Firefox Nightly logo everywhere. Windows asks for permission for the window icon.
+    Applies the Firefox Nightly logo everywhere. Windows asks for permission for the Start Menu shortcut.
 
 .EXAMPLE
     .\WaterfoxLogoSwap.ps1 -Logo firefox -Parts browser,newtab
-    Changes only the in-browser logos; shortcuts and window icon stay original.
+    Changes only the in-browser logos; shortcut icons stay original.
 #>
 [CmdletBinding()]
 param(
@@ -64,7 +67,7 @@ $ErrorActionPreference = 'Stop'
 # Configuration
 # ---------------------------------------------------------------------------
 
-$ToolVersion   = '0.2.0'
+$ToolVersion   = '0.3.1'
 $MozillaCommit = '79ef9b8f93e4522d4c0984b37e54ece74c0795d4'
 $MozillaRaw    = "https://raw.githubusercontent.com/mozilla-firefox/firefox/$MozillaCommit/browser/branding"
 
@@ -74,10 +77,9 @@ $AssetDir   = 'waterfox-logo-swap'   # folder created inside <profile>\chrome
 
 # The places the tool can change, in menu order.
 $PartNames = [ordered]@{
-    browser   = 'Browser logos: About dialog, panels, tab and address bar icons'
+    browser   = 'Browser logos: About dialog, Add-ons page, panels, tab and address bar icons'
     newtab    = 'New Tab page logo'
     shortcuts = 'Taskbar, Desktop and Start Menu shortcut icons'
-    window    = 'Window icon: title bar and Alt+Tab (Windows asks for permission)'
 }
 $BlockStart = '/* >>> waterfox-logo-swap: managed block, do not edit by hand >>> */'
 $BlockEnd   = '/* <<< waterfox-logo-swap <<< */'
@@ -357,17 +359,42 @@ function Get-DataUri([string]$Path) {
     return 'data:image/png;base64,' + [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($Path))
 }
 
-function Get-UserContentCss($Files) {
-    $logo1  = Get-DataUri $Files['about-logo.png']
-    $logo2  = Get-DataUri $Files['about-logo@2x.png']
-    return @"
+# Each browser page only accepts images from certain sources (its Content-Security-Policy),
+# so every rule below uses a source that page allows. Pages that allow neither data:
+# nor file: images (Private Browsing, the welcome dialog) are left alone on purpose.
+function Get-UserContentCss($Files, [string[]]$Parts) {
+    $logo1 = Get-DataUri $Files['about-logo.png']
+    $logo2 = Get-DataUri $Files['about-logo@2x.png']
+    $css = ''
+    if ($Parts -contains 'newtab') {
+        $css += @"
 /* New Tab and Home page */
 @-moz-document url("about:home"), url("about:newtab") {
   .logo-and-wordmark .logo {
     background-image: image-set(url("$logo1"), url("$logo2") 2x) !important;
   }
 }
+
 "@
+    }
+    if ($Parts -contains 'browser') {
+        $css += @"
+/* Heading logo on Add-ons (allows file: images, not data:) */
+@-moz-document url-prefix("about:addons") {
+  .page-nav-heading-wrapper > .logo {
+    background-image: url("$AssetDir/about-logo@2x.png") !important;
+  }
+}
+/* Heading logo on Firefox View and Policies */
+@-moz-document url-prefix("about:firefoxview"), url-prefix("about:policies") {
+  .page-nav-heading-wrapper > .logo {
+    background-image: url("$logo2") !important;
+  }
+}
+
+"@
+    }
+    return $css
 }
 
 # Replace (or remove, when $Css is $null) our marked block in a CSS file,
@@ -420,8 +447,8 @@ function Install-ProfileLogo([string]$ProfileDir, $Files, [string[]]$Parts) {
         if (Test-Path -LiteralPath $assets) { Remove-Item -LiteralPath $assets -Recurse -Force }
     }
 
-    if ($wantNewTab) {
-        Set-ManagedBlock (Join-Path $chrome 'userContent.css') (Get-UserContentCss $Files)
+    if ($wantBrowser -or $wantNewTab) {
+        Set-ManagedBlock (Join-Path $chrome 'userContent.css') (Get-UserContentCss $Files $Parts)
     } else {
         Set-ManagedBlock (Join-Path $chrome 'userContent.css') $null
     }
@@ -437,7 +464,7 @@ function Uninstall-ProfileLogo([string]$ProfileDir) {
 }
 
 # ---------------------------------------------------------------------------
-# App icon (shortcuts and window icon)
+# App icon (shortcuts)
 # ---------------------------------------------------------------------------
 
 function Find-WaterfoxShortcuts([string]$Exe) {
@@ -512,8 +539,13 @@ function Restore-ShortcutIcons($State) {
     return $needsAdmin
 }
 
-function Install-WindowIcon($Install, [string]$Ico, $State, [bool]$IsAdmin) {
+# Waterfox's own shortcuts point at browser\chrome\icons\default\main-window.ico, and the
+# taskbar button of a running Waterfox follows that file. (The Alt+Tab / title bar icon
+# does not: Waterfox takes that from inside waterfox.exe.) Swapping this plain .ico file
+# needs administrator rights and is undone by Waterfox updates.
+function Install-TaskbarIcon($Install, [string]$Ico, $State, [bool]$IsAdmin) {
     if (-not (Test-Path -LiteralPath $Install.WindowIcon)) { return 0 }
+    if ((Get-Sha256 $Install.WindowIcon) -eq (Get-Sha256 $Ico)) { return 0 }
     if (-not $IsAdmin) { return 1 }
     $backup = Join-Path $DataDir 'backup\main-window.ico'
     # Keep the first backup: it is the original Waterfox icon.
@@ -524,11 +556,11 @@ function Install-WindowIcon($Install, [string]$Ico, $State, [bool]$IsAdmin) {
     Copy-Item -LiteralPath $Ico -Destination $Install.WindowIcon -Force
     $State.windowIconBackup = $backup
     $State.appliedIconHash = Get-Sha256 $Ico
-    Write-Ok 'Window icon (title bar, Alt+Tab)'
+    Write-Ok 'Taskbar icon file (main-window.ico) in the Waterfox folder'
     return 0
 }
 
-function Restore-WindowIcon($Install, $State, [bool]$IsAdmin) {
+function Restore-TaskbarIcon($Install, $State, [bool]$IsAdmin) {
     if (-not $State.windowIconBackup) { return 0 }
     if (-not $IsAdmin) { return 1 }
     if (Test-Path -LiteralPath $State.windowIconBackup) {
@@ -537,7 +569,7 @@ function Restore-WindowIcon($Install, $State, [bool]$IsAdmin) {
     }
     $State.windowIconBackup = $null
     $State.appliedIconHash = $null
-    Write-Ok 'Window icon restored'
+    Write-Ok 'Original taskbar icon file (main-window.ico) put back'
     return 0
 }
 
@@ -586,7 +618,7 @@ function Invoke-Apply([string]$Key, [string[]]$Parts, [bool]$Interactive) {
     if ($ProfileDir) {
         Install-ProfileLogo $ProfileDir $files $Parts
         if (($Parts -contains 'browser') -or ($Parts -contains 'newtab')) { $state.profiles = @($ProfileDir) }
-        if ($Parts -contains 'browser') { Write-Ok 'Browser logos: About dialog, panels, tab and address bar icons' }
+        if ($Parts -contains 'browser') { Write-Ok 'Browser logos: About dialog, Add-ons page, panels, tab and address bar icons' }
         if ($Parts -contains 'newtab')  { Write-Ok 'New Tab page logo' }
     }
 
@@ -594,9 +626,8 @@ function Invoke-Apply([string]$Key, [string[]]$Parts, [bool]$Interactive) {
     if ($Parts -contains 'shortcuts') { $needsAdmin += Install-ShortcutIcons $install $ico $state }
     else { $needsAdmin += Restore-ShortcutIcons $state }
 
-    # Window icon
-    if ($Parts -contains 'window') { $needsAdmin += Install-WindowIcon $install $ico $state $isAdmin }
-    else { $needsAdmin += Restore-WindowIcon $install $state $isAdmin }
+    if ($Parts -contains 'shortcuts') { $needsAdmin += Install-TaskbarIcon $install $ico $state $isAdmin }
+    else { $needsAdmin += Restore-TaskbarIcon $install $state $isAdmin }
 
     $state.logo = $Key
     $state.parts = @($Parts)
@@ -607,18 +638,18 @@ function Invoke-Apply([string]$Key, [string[]]$Parts, [bool]$Interactive) {
 
     $adminFailed = $false
     if ($needsAdmin -gt 0 -and -not $isAdmin) {
-        Write-Step 'Windows will now ask for permission to change the window icon and Start Menu shortcut.'
+        Write-Step 'Windows will now ask for permission to change the Start Menu shortcut and taskbar icon.'
         if (Invoke-ElevatedApply $Key $Parts $ProfileDir) {
-            Write-Ok 'Window icon and Start Menu shortcut done'
+            Write-Ok 'Start Menu shortcut and taskbar icon done'
         } else {
             $adminFailed = $true
-            Write-Note 'Permission was not given, so the window icon and Start Menu shortcut were not changed.'
+            Write-Note 'Permission was not given, so the Start Menu shortcut and taskbar icon were not changed.'
         }
     }
 
     Write-Host ''
     Write-Host 'Done. Close Waterfox completely and open it again to see the change.' -ForegroundColor Green
-    if ($adminFailed) { Write-Note 'Run this tool again and click Yes on the permission prompt to include them.' }
+    if ($adminFailed) { Write-Note 'Run this tool again and click Yes on the permission prompt to include it.' }
     Write-Host 'If the taskbar icon has not changed, sign out and back in (Windows caches icons).'
 }
 
@@ -651,7 +682,7 @@ function Show-Status {
         }
         if ($state.windowIconBackup -and $install -and (Test-Path -LiteralPath $install.WindowIcon) -and
             (Get-Sha256 $install.WindowIcon) -ne $state.appliedIconHash) {
-            Write-Note 'The window icon was reset, probably by a Waterfox update. Run this tool again to reapply.'
+            Write-Note 'The taskbar icon was reset, probably by a Waterfox update. Run this tool again to reapply.'
         }
         if ($install -and $state.waterfoxVersion -and $state.waterfoxVersion -ne $install.Version) {
             Write-Note "Waterfox was updated since the logo was applied ($($state.waterfoxVersion) -> $($install.Version)). Run the tool again if anything looks off."
