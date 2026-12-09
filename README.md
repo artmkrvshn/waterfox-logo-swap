@@ -8,6 +8,12 @@ Windows 10 and 11. Works with the current Waterfox release. Nothing to install.
 
 ![The About Waterfox window before and after: the Waterfox logo replaced by the Firefox logo](docs/screenshots/hero.png)
 
+## Available logos
+
+![The four logos you can choose: Waterfox (original), Firefox, Firefox Nightly and Firefox Developer Edition](docs/screenshots/all-logos.png)
+
+Switch between them at any time; **Waterfox (original)** puts everything back.
+
 ---
 
 ## How to use it
